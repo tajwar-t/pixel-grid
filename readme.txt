@@ -103,6 +103,11 @@ Changes apply to the whole site. Keep enough contrast between each background an
 
 == Changelog ==
 
+= 1.6.1 =
+* Released: December 1, 2026
+
+WordPress.org review clean-up: removing starter content now checks whether a starter image is still in use with core WordPress functions instead of direct database queries (also when checking for starter content and upgrading 1.2.0 markers), and the theme lists its subject tags (e-commerce, news, portfolio) and the style-variations feature tag.
+
 = 1.6.0 =
 * Released: November 22, 2026
 

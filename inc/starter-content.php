@@ -52,17 +52,38 @@ function pixelgrid_starter_active_variant(): string {
 }
 
 /**
+ * Every registered post type except revisions.
+ *
+ * @return string[]
+ */
+function pixelgrid_starter_any_type(): array {
+	return array_values( array_diff( get_post_types(), array( 'revision' ) ) );
+}
+
+/**
+ * Every post status except trash and auto-draft.
+ *
+ * @return string[]
+ */
+function pixelgrid_starter_live_statuses(): array {
+	return array_values( array_diff( array_keys( get_post_stati() ), array( 'trash', 'auto-draft' ) ) );
+}
+
+/**
  * Whether any post of any type that is not in the trash carries a starter marker.
  *
  * @return bool
  */
 function pixelgrid_starter_exists(): bool {
-	global $wpdb;
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- runs only on the setup page and setup actions.
-	$found = $wpdb->get_var(
-		$wpdb->prepare(
-			"SELECT pm.post_id FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND p.post_status NOT IN ( 'trash', 'auto-draft' ) LIMIT 1",
-			'_pixelgrid_starter'
+	$found = get_posts(
+		array(
+			'post_type'        => pixelgrid_starter_any_type(),
+			'post_status'      => pixelgrid_starter_live_statuses(),
+			'meta_key'         => '_pixelgrid_starter', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- runs only on the setup page and setup actions.
+			'posts_per_page'   => 1,
+			'fields'           => 'ids',
+			'no_found_rows'    => true,
+			'suppress_filters' => true,
 		)
 	);
 	return ! empty( $found );
@@ -143,14 +164,26 @@ function pixelgrid_starter_products(): array {
  * @return bool
  */
 function pixelgrid_starter_image_in_use( int $attachment_id ): bool {
-	global $wpdb;
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- runs only when starter content is removed.
-	$found = $wpdb->get_var(
-		$wpdb->prepare(
-			"SELECT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} t ON t.post_id = p.ID AND t.meta_key = %s LEFT JOIN {$wpdb->postmeta} s ON s.post_id = p.ID AND s.meta_key = %s WHERE t.meta_value = %s AND s.meta_id IS NULL AND p.post_type <> 'revision' AND p.post_status NOT IN ( 'trash', 'auto-draft' ) LIMIT 1",
-			'_thumbnail_id',
-			'_pixelgrid_starter',
-			(string) $attachment_id
+	$found = get_posts(
+		array(
+			'post_type'        => pixelgrid_starter_any_type(),
+			'post_status'      => pixelgrid_starter_live_statuses(),
+			'posts_per_page'   => 1,
+			'fields'           => 'ids',
+			'no_found_rows'    => true,
+			'suppress_filters' => true,
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- runs only when starter content is removed.
+			'meta_query'       => array(
+				'relation' => 'AND',
+				array(
+					'key'   => '_thumbnail_id',
+					'value' => (string) $attachment_id,
+				),
+				array(
+					'key'     => '_pixelgrid_starter',
+					'compare' => 'NOT EXISTS',
+				),
+			),
 		)
 	);
 	return ! empty( $found );
@@ -970,17 +1003,30 @@ function pixelgrid_starter_upgrade(): void {
 	if ( (int) get_option( 'pixelgrid_starter_schema', 0 ) >= 2 ) {
 		return;
 	}
-	global $wpdb;
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time upgrade of the theme's own markers.
-	$rows = $wpdb->get_results(
-		$wpdb->prepare(
-			"SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value NOT LIKE %s",
-			'_pixelgrid_starter',
-			'%' . $wpdb->esc_like( ':' ) . '%'
+	$ids = get_posts(
+		array(
+			'post_type'        => pixelgrid_starter_any_type(),
+			'post_status'      => array_keys( get_post_stati() ),
+			'posts_per_page'   => -1, // phpcs:ignore WordPress.WP.PostsPerPage.posts_per_page_posts_per_page -- one-time upgrade of the theme's own markers.
+			'fields'           => 'ids',
+			'no_found_rows'    => true,
+			'suppress_filters' => true,
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one-time upgrade of the theme's own markers.
+			'meta_query'       => array(
+				array(
+					'key'     => '_pixelgrid_starter',
+					'value'   => ':',
+					'compare' => 'NOT LIKE',
+				),
+			),
 		)
 	);
-	foreach ( (array) $rows as $row ) {
-		update_post_meta( (int) $row->post_id, '_pixelgrid_starter', pixelgrid_starter_key( 'it', $row->meta_value ), $row->meta_value );
+	foreach ( $ids as $id ) {
+		foreach ( get_post_meta( (int) $id, '_pixelgrid_starter', false ) as $old ) {
+			if ( false === strpos( (string) $old, ':' ) ) {
+				update_post_meta( (int) $id, '_pixelgrid_starter', pixelgrid_starter_key( 'it', $old ), $old );
+			}
+		}
 	}
 
 	if ( '' === pixelgrid_starter_active_variant() ) {
